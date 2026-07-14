@@ -7,7 +7,7 @@ name = "pydemumble"
 version = "0.1.1.post1"
 description = "A Python wrapper library for demumble; demumble is a tool to demangle C++, Rust, and Swift symbol names."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [
     { name = "Fish Wang", email = "fishw@asu.edu" },
 ]
@@ -39,9 +39,6 @@ build-verbosity = 1
 # Run pytest to ensure that the package was correctly built
 test-command = "pytest {project}/tests"
 test-requires = "pytest"
-
-# Don't test Python 3.8 wheels on macOS/arm64
-test-skip="cp38-macosx_*:arm64"
 
 # Needed for full C++17 support
 [tool.cibuildwheel.macos.environment]
