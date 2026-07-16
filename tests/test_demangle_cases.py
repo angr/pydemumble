@@ -59,26 +59,28 @@ def test_rust_nested():
 
 def test_rust_legacy_print():
 	assert pydemumble.demangle("_ZN3std2io5stdio6_print17hc00c8cbe9793b80aE") == \
-		"std::io::stdio::_print"
+		"std::io::stdio::_print::hc00c8cbe9793b80a"
 
 
 def test_rust_legacy_main():
-	assert pydemumble.demangle("_ZN4main17h05444b57a54e5c13E") == "main"
+	assert pydemumble.demangle("_ZN4main17h05444b57a54e5c13E") == \
+		"main::h05444b57a54e5c13"
 
 
 def test_rust_legacy_generic():
 	assert pydemumble.demangle(
 		"_ZN71_$LT$Test$u20$$u2b$$u20$$u27$static$u20$as$u20$foo..Bar$LT$Test$GT$$GT$3bar17h1234567890abcdefE"
-	) == "<Test + 'static as foo::Bar<Test>>::bar"
+	) == "<Test + 'static as foo::Bar<Test>>::bar::h1234567890abcdef"
 
 
 def test_rust_legacy_closure():
 	assert pydemumble.demangle("_ZN28_$u7b$$u7b$closure$u7d$$u7d$17h1234567890abcdefE") == \
-		"{{closure}}"
+		"{{closure}}::h1234567890abcdef"
 
 
 def test_rust_legacy_ref():
-	assert pydemumble.demangle("_ZN5$RF$x17h1234567890abcdefE") == "&x"
+	assert pydemumble.demangle("_ZN5$RF$x17h1234567890abcdefE") == \
+		"&x::h1234567890abcdef"
 
 
 def test_rust_legacy_no_hash_with_escapes():
@@ -86,15 +88,16 @@ def test_rust_legacy_no_hash_with_escapes():
 
 
 def test_rust_legacy_escapes():
-	assert pydemumble.demangle("_ZN4$SP$17h1234567890abcdefE") == "@"
-	assert pydemumble.demangle("_ZN4$BP$17h1234567890abcdefE") == "*"
-	assert pydemumble.demangle("_ZN4$LP$17h1234567890abcdefE") == "("
-	assert pydemumble.demangle("_ZN4$RP$17h1234567890abcdefE") == ")"
-	assert pydemumble.demangle("_ZN3$C$17h1234567890abcdefE") == ","
+	assert pydemumble.demangle("_ZN4$SP$17h1234567890abcdefE") == "@::h1234567890abcdef"
+	assert pydemumble.demangle("_ZN4$BP$17h1234567890abcdefE") == "*::h1234567890abcdef"
+	assert pydemumble.demangle("_ZN4$LP$17h1234567890abcdefE") == "(::h1234567890abcdef"
+	assert pydemumble.demangle("_ZN4$RP$17h1234567890abcdefE") == ")::h1234567890abcdef"
+	assert pydemumble.demangle("_ZN3$C$17h1234567890abcdefE") == ",::h1234567890abcdef"
 
 
 def test_rust_legacy_macos_underscore():
-	assert pydemumble.demangle("__ZN4main17h05444b57a54e5c13E") == "main"
+	assert pydemumble.demangle("__ZN4main17h05444b57a54e5c13E") == \
+		"main::h05444b57a54e5c13"
 
 
 def test_rust_legacy_plain_cpp_falls_to_itanium():
