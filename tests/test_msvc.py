@@ -123,3 +123,12 @@ def test_msvc_stream_shift_operator():
 def test_msvc_bare_question_marks_rejected():
 	for raw in ("?", "??", "@@"):
 		assert pydemumble.demangle(raw) == ""
+
+
+def test_msvc_long_names():
+	name = "?" + "a" * 16000 + "@@3HA"
+	assert pydemumble.demangle(name) == "int " + "a" * 16000
+	# MSVC does not emit names of this length, and the demangler of LLVM overflows the stack on some of them
+	assert pydemumble.demangle("?" + "a" * 17000 + "@@3HA") == ""
+	assert pydemumble.demangle("?x@@3" + "PEA" * 100000 + "HEA") == ""
+	assert pydemumble.demangle("?f@@YAX" + "V?$A@" * 100000 + "H" + "@@" * 100000 + "@Z") == ""

@@ -10,6 +10,11 @@
 
 namespace pydemumble
 {
+	// The longest Microsoft name that `demangle()` parses.
+	// MSVC replaces a name that is longer than 4096 bytes with a hash, and the Microsoft demangler of LLVM
+	// overflows the stack on some crafted long names.
+	static const size_t MAX_MICROSOFT_NAME_LENGTH = 16384;
+
 	// Copies a string that a demangler allocated with malloc and frees the string.
 	static std::string take(char* result)
 	{
@@ -31,7 +36,8 @@ namespace pydemumble
 		if ((result = llvm::rustDemangle(func_name)) != NULL) {
 			return take(result);
 		}
-		if ((result = llvm::microsoftDemangle(func_name, &nUsed, NULL)) != NULL) {
+		if (func_name.length() <= MAX_MICROSOFT_NAME_LENGTH
+				&& (result = llvm::microsoftDemangle(func_name, &nUsed, NULL)) != NULL) {
 			return take(result);
 		}
 		if (swift::Demangle::isSwiftSymbol(func_name)) {
