@@ -5,6 +5,7 @@
 #include "rust_legacy_demangle.h"
 #include "structured/structured.h"
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -18,9 +19,13 @@ namespace pydemumble
 	static const size_t MAX_MICROSOFT_NAME_LENGTH = 16384;
 
 	// Copies a string that a demangler allocated with malloc and frees the string.
+	// Returns an empty string if the demangled text is longer than `MaxTextLength`.
 	static std::string take(char* result)
 	{
-		std::string out(result);
+		std::string out;
+		if (strlen(result) <= structured::MaxTextLength) {
+			out = result;
+		}
 		free(result);
 		return out;
 	}
@@ -56,7 +61,7 @@ namespace pydemumble
 			swift::Demangle::DemangleOptions opt;
 			opt.SynthesizeSugarOnTypes = true;
 			std::string swiftResult = swift::Demangle::demangleSymbolAsString(func_name, opt);
-			if (swiftResult != func_name) {
+			if (swiftResult != func_name && swiftResult.length() <= structured::MaxTextLength) {
 				return swiftResult;
 			}
 		}

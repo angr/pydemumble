@@ -100,11 +100,15 @@ last four offsets are for Itanium thunks. An offset that the thunk does not have
 - 4096 bytes for a Microsoft name and 16384 bytes for an Itanium name. A name must not contain a NUL character.
 - About 125 nested template argument lists or 250 nested pointers for a Microsoft name, and about 130 nested
   template argument lists or 400 nested pointers for an Itanium name.
-- 4 MiB of demangled text. For an Itanium name, the size is estimated before printing, and the estimate can be
-  several times the real size.
-- 16 MiB of output buffers. LLVM prints the template names of a Microsoft name while it parses the name, and it
+- 500,000 bytes of demangled text.
+- 2 MiB of output buffers. LLVM prints the template names of a Microsoft name while it parses the name, and it
   prints the whole name at the end. The limit counts the memory that all these buffers allocate for one name.
-  `demangle()` has the same limit and returns `""`.
+  The longest name of a large Windows binary that we checked has 14,714 bytes of text and needs 146 KB of buffers.
+- 4 MiB of text for the parts of a name. For an Itanium name, this size is estimated before printing, and the
+  estimate can be several times the real size.
+
+`demangle()` also has the limit on the demangled text and the limit on the output buffers. It returns `""` for a
+name that exceeds one of them.
 
 *Scripts*. `scripts/check_structured_corpus.py` compares `demangle_structured()` with `demangle()` on a file of
 mangled names, and `scripts/fuzz_structured.py` does the same on mutated names.
@@ -118,6 +122,7 @@ mangled names, and `scripts/fuzz_structured.py` does the same on mutated names.
 - `demangle()` does not parse Microsoft names that are longer than 16384 bytes. These names used to overflow the
   stack.
 - The native module is no longer built with `-Os`. `demangle()` is about two times faster.
+- `demangle()` returns `""` for a name whose demangled text is longer than 500,000 bytes.
 - `demangle()` returns `""` for a Microsoft name, an Itanium name, or a Rust v0 name whose demangled text needs more
-  than 16 MiB of output buffers. A name of about 250 bytes can demangle into gigabytes of text, and such a name
+  than 2 MiB of output buffers. A name of about 250 bytes can demangle into gigabytes of text, and such a name
   used to abort the process when the memory ran out.

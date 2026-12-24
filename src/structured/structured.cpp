@@ -47,7 +47,8 @@ bool demangle(std::string_view Mangled, Builder &B) {
   bool Ok = demangleItanium(Mangled, B);
   if (!Ok && !Budget.exhausted() && !Mangled.empty() && (Mangled[0] == '?' || Mangled[0] == '.'))
     Ok = demangleMicrosoft(Mangled, B);
-  if (Ok && Budget.exhausted()) {
+  // The first item of a symbol is its text.
+  if (Ok && (Budget.exhausted() || B.Tokens[M.NumTokens + 1].N > MaxTextLength)) {
     B.rollback(M);
     return false;
   }

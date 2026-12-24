@@ -1,5 +1,5 @@
-# Names whose demangled text is exponentially longer than the mangled name.
-# Each demangler must reject such a name quickly instead of using up the memory.
+# Names whose demangled text is longer than 500,000 bytes, and names whose demangled text is exponentially longer
+# than the mangled name. Each demangler must reject such a name quickly instead of using up the memory.
 
 import threading
 import time
@@ -58,7 +58,13 @@ def rust_tuples(count):
 	return "_R" + body + "E"
 
 
+def itanium_long_parameters(extra=""):
+	# 127 parameters of a class type with a name of 3935 bytes. The demangled text has exactly 500,000 bytes.
+	return "_Z1f3935" + "a" * 3935 + "S_" * 126 + extra
+
+
 TOO_LONG = [
+	msvc_templates(11),
 	msvc_templates(14),
 	msvc_templates(60),
 	msvc_templates(40, copies=9),
@@ -93,6 +99,27 @@ def test_demangle_structured_rejects_exponential_output():
 	start = time.perf_counter()
 	assert p.demangle_structured_many(TOO_LONG) == [None] * len(TOO_LONG)
 	assert time.perf_counter() - start < 4
+
+
+def test_text_length_limit():
+	name = itanium_long_parameters()
+	text = "f(" + ", ".join(["a" * 3935] * 127) + ")"
+	assert len(text) == 500000
+	assert p.demangle(name) == text
+	sym = p.demangle_structured(name)
+	assert sym is not None
+	assert sym[p.SYM_TEXT] == text
+
+	name = itanium_long_parameters("i")
+	assert p.demangle(name) == ""
+	assert p.demangle_structured(name) is None
+	assert p.demangle_structured_many([name, "_Z1fi"])[0] is None
+
+	# 100,000 parameters make a text of 500,001 bytes
+	assert len(p.demangle("_Z1f" + "i" * 99999)) == 499996
+	assert p.demangle("_Z1f" + "i" * 100000) == ""
+	# a Rust legacy name
+	assert p.demangle("_ZN" + "9aaaaaaaaa" * 60000 + "17h0123456789abcdefE") == ""
 
 
 def test_long_output_within_the_budget():

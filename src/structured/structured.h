@@ -18,9 +18,13 @@ constexpr int SchemaVersion = 1;
 
 // The longest Microsoft name that we parse. MSVC and clang replace longer names with MD5 names.
 constexpr size_t MaxMicrosoftLength = 4096;
+// The longest demangled text of a name, in bytes.
+constexpr size_t MaxTextLength = 500000;
 // The maximum number of bytes that the output buffers of LLVM allocate for one name.
 // LLVM prints text while it parses a Microsoft name, and a short name can demangle into gigabytes of text.
-constexpr size_t MaxOutputBytes = 16u << 20;
+// The buffers of a name need several times the length of its text, because LLVM prints each nested template name
+// of a Microsoft name again. Remember to raise this number if you raise `MaxTextLength`.
+constexpr size_t MaxOutputBytes = 2u << 20;
 // The longest Itanium name that we parse.
 // The parsers and printers of LLVM recurse at most once per input byte, so this number bounds their stack use.
 constexpr size_t MaxItaniumLength = 16384;
