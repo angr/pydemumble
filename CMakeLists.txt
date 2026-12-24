@@ -51,6 +51,7 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/src/nanobind)
 nanobind_add_module(
 	pydemumble
   STABLE_ABI
+  NOMINSIZE
   NB_STATIC
 	src/pydemumble.cpp
 	src/rust_legacy/rust_legacy_demangle.cc
