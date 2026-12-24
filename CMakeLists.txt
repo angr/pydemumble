@@ -34,6 +34,7 @@ if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 include_directories(
+	src
 	src/rust_legacy
 	src/third_party/llvm/include
 	src/third_party/swift/include
@@ -55,6 +56,9 @@ nanobind_add_module(
   NB_STATIC
 	src/pydemumble.cpp
 	src/rust_legacy/rust_legacy_demangle.cc
+	src/structured/itanium.cpp
+	src/structured/microsoft.cpp
+	src/structured/structured.cpp
 	src/third_party/llvm/lib/Demangle/DLangDemangle.cpp
 	src/third_party/llvm/lib/Demangle/ItaniumDemangle.cpp
 	src/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp
