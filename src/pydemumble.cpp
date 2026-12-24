@@ -10,23 +10,29 @@
 
 namespace pydemumble
 {
+	// Copies a string that a demangler allocated with malloc and frees the string.
+	static std::string take(char* result)
+	{
+		std::string out(result);
+		free(result);
+		return out;
+	}
+
 	std::string demangle(std::string& func_name)
 	{
 		size_t nUsed = func_name.length();
 		char* result = NULL;
 		if ((result = rustLegacyDemangle(func_name)) != NULL) {
-			std::string out(result);
-			free(result);
-			return out;
+			return take(result);
 		}
 		if (func_name.length() > 1 && (result = llvm::itaniumDemangle(func_name)) != NULL) {
-			return std::string(result);
+			return take(result);
 		}
 		if ((result = llvm::rustDemangle(func_name)) != NULL) {
-			return std::string(result);
+			return take(result);
 		}
 		if ((result = llvm::microsoftDemangle(func_name, &nUsed, NULL)) != NULL) {
-			return std::string(result);
+			return take(result);
 		}
 		if (swift::Demangle::isSwiftSymbol(func_name)) {
 			swift::Demangle::DemangleOptions opt;
