@@ -2,6 +2,8 @@
 #ifndef PYDEMUMBLE_STRUCTURED_H
 #define PYDEMUMBLE_STRUCTURED_H
 
+#include "llvm/Demangle/Utility.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -16,6 +18,9 @@ constexpr int SchemaVersion = 1;
 
 // The longest Microsoft name that we parse. MSVC and clang replace longer names with MD5 names.
 constexpr size_t MaxMicrosoftLength = 4096;
+// The maximum number of bytes that the output buffers of LLVM allocate for one name.
+// LLVM prints text while it parses a Microsoft name, and a short name can demangle into gigabytes of text.
+constexpr size_t MaxOutputBytes = 16u << 20;
 // The longest Itanium name that we parse.
 // The parsers and printers of LLVM recurse at most once per input byte, so this number bounds their stack use.
 constexpr size_t MaxItaniumLength = 16384;
@@ -30,6 +35,22 @@ struct EnumInfo {
   const char *Name;
   bool IsFlag;
   const TagInfo *Tags;
+};
+
+// Limits the output buffers of LLVM on the current thread to `MaxOutputBytes` until the end of the scope.
+class OutputBudgetScope {
+  llvm::itanium_demangle::OutputBudget Saved;
+
+public:
+  OutputBudgetScope() : Saved(llvm::itanium_demangle::outputBudget()) {
+    llvm::itanium_demangle::outputBudget() = {MaxOutputBytes, false};
+  }
+  ~OutputBudgetScope() { llvm::itanium_demangle::outputBudget() = Saved; }
+  OutputBudgetScope(const OutputBudgetScope &) = delete;
+  OutputBudgetScope &operator=(const OutputBudgetScope &) = delete;
+
+  // Returns true if LLVM dropped a part of its output in this scope.
+  bool exhausted() const { return llvm::itanium_demangle::outputBudget().Exhausted; }
 };
 
 // The enums of tags.def. The entry with a null name ends the list.

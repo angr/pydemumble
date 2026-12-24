@@ -6253,9 +6253,17 @@ struct ManglingParser : AbstractManglingParser<ManglingParser<Alloc>, Alloc> {
                                Alloc>::AbstractManglingParser;
 };
 
-inline void OutputBuffer::printLeft(const Node &N) { N.printLeft(*this); }
+// A name can make the printer visit an exponential number of nodes, so we stop
+// printing when the output budget runs out.
+inline void OutputBuffer::printLeft(const Node &N) {
+  if (!OverBudget)
+    N.printLeft(*this);
+}
 
-inline void OutputBuffer::printRight(const Node &N) { N.printRight(*this); }
+inline void OutputBuffer::printRight(const Node &N) {
+  if (!OverBudget)
+    N.printRight(*this);
+}
 
 DEMANGLE_NAMESPACE_END
 

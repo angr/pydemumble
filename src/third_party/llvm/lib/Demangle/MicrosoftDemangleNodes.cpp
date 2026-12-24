@@ -161,11 +161,14 @@ void NodeArrayNode::output(OutputBuffer &OB, OutputFlags Flags) const {
 
 void NodeArrayNode::output(OutputBuffer &OB, OutputFlags Flags,
                            std::string_view Separator) const {
-  if (Count == 0)
+  // Function parameters can share nodes, and a name can make the printer visit
+  // an exponential number of nodes. We stop printing when the output budget
+  // runs out.
+  if (Count == 0 || OB.isOverBudget())
     return;
   if (Nodes[0])
     Nodes[0]->output(OB, Flags);
-  for (size_t I = 1; I < Count; ++I) {
+  for (size_t I = 1; I < Count && !OB.isOverBudget(); ++I) {
     OB << Separator;
     Nodes[I]->output(OB, Flags);
   }

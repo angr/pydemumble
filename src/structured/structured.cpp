@@ -42,11 +42,16 @@ bool demangle(std::string_view Mangled, Builder &B) {
     std::free(Rust);
     return false;
   }
-  if (demangleItanium(Mangled, B))
-    return true;
-  if (!Mangled.empty() && (Mangled[0] == '?' || Mangled[0] == '.'))
-    return demangleMicrosoft(Mangled, B);
-  return false;
+  OutputBudgetScope Budget;
+  Builder::Mark M = B.mark();
+  bool Ok = demangleItanium(Mangled, B);
+  if (!Ok && !Budget.exhausted() && !Mangled.empty() && (Mangled[0] == '?' || Mangled[0] == '.'))
+    Ok = demangleMicrosoft(Mangled, B);
+  if (Ok && Budget.exhausted()) {
+    B.rollback(M);
+    return false;
+  }
+  return Ok;
 }
 
 } // namespace structured

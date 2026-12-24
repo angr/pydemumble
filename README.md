@@ -102,6 +102,9 @@ last four offsets are for Itanium thunks. An offset that the thunk does not have
   template argument lists or 400 nested pointers for an Itanium name.
 - 4 MiB of demangled text. For an Itanium name, the size is estimated before printing, and the estimate can be
   several times the real size.
+- 16 MiB of output buffers. LLVM prints the template names of a Microsoft name while it parses the name, and it
+  prints the whole name at the end. The limit counts the memory that all these buffers allocate for one name.
+  `demangle()` has the same limit and returns `""`.
 
 *Scripts*. `scripts/check_structured_corpus.py` compares `demangle_structured()` with `demangle()` on a file of
 mangled names, and `scripts/fuzz_structured.py` does the same on mutated names.
@@ -115,3 +118,6 @@ mangled names, and `scripts/fuzz_structured.py` does the same on mutated names.
 - `demangle()` does not parse Microsoft names that are longer than 16384 bytes. These names used to overflow the
   stack.
 - The native module is no longer built with `-Os`. `demangle()` is about two times faster.
+- `demangle()` returns `""` for a Microsoft name, an Itanium name, or a Rust v0 name whose demangled text needs more
+  than 16 MiB of output buffers. A name of about 250 bytes can demangle into gigabytes of text, and such a name
+  used to abort the process when the memory ran out.

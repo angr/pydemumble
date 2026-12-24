@@ -32,15 +32,25 @@ namespace pydemumble
 		if ((result = rustLegacyDemangle(func_name)) != NULL) {
 			return take(result);
 		}
-		if (func_name.length() > 1 && (result = llvm::itaniumDemangle(func_name)) != NULL) {
-			return take(result);
-		}
-		if ((result = llvm::rustDemangle(func_name)) != NULL) {
-			return take(result);
-		}
-		if (func_name.length() <= MAX_MICROSOFT_NAME_LENGTH
-				&& (result = llvm::microsoftDemangle(func_name, &nUsed, NULL)) != NULL) {
-			return take(result);
+		{
+			structured::OutputBudgetScope budget;
+			if (func_name.length() > 1) {
+				result = llvm::itaniumDemangle(func_name);
+			}
+			if (result == NULL && !budget.exhausted()) {
+				result = llvm::rustDemangle(func_name);
+			}
+			if (result == NULL && !budget.exhausted() && func_name.length() <= MAX_MICROSOFT_NAME_LENGTH) {
+				result = llvm::microsoftDemangle(func_name, &nUsed, NULL);
+			}
+			if (budget.exhausted()) {
+				// The demangled name is too long, and a demangler may have returned a part of it.
+				free(result);
+				return "";
+			}
+			if (result != NULL) {
+				return take(result);
+			}
 		}
 		if (swift::Demangle::isSwiftSymbol(func_name)) {
 			swift::Demangle::DemangleOptions opt;
