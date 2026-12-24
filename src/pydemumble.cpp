@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#define __PYDEMUMBLE_VERSION__ "0.1.3"
+#define __PYDEMUMBLE_VERSION__ "0.2.0"
 
 namespace pydemumble
 {
