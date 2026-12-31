@@ -1054,6 +1054,11 @@ void Demangler::memorizeIdentifier(IdentifierNode *Identifier) {
   // memorize it for the purpose of back-referencing.
   OutputBuffer OB;
   Identifier->output(OB, OF_Default);
+  if (OB.isOverBudget()) {
+    Error = true;
+    std::free(OB.getBuffer());
+    return;
+  }
   std::string_view Owned = copyString(OB);
   memorizeString(Owned);
   std::free(OB.getBuffer());
@@ -1088,6 +1093,8 @@ Demangler::demangleTemplateInstantiationName(std::string_view &MangledName,
     }
 
     memorizeIdentifier(Identifier);
+    if (Error)
+      return nullptr;
   }
 
   return Identifier;
@@ -1538,6 +1545,11 @@ Demangler::demangleLocallyScopedNamePiece(std::string_view &MangledName) {
   OB << '\'';
   OB << "::`" << Number << "'";
 
+  if (OB.isOverBudget()) {
+    Error = true;
+    std::free(OB.getBuffer());
+    return nullptr;
+  }
   Identifier->Name = copyString(OB);
   std::free(OB.getBuffer());
   return Identifier;
@@ -2391,6 +2403,8 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
           return nullptr;
         }
         memorizeIdentifier(S->Name->getUnqualifiedIdentifier());
+        if (Error)
+          return nullptr;
       }
 
       switch (InheritanceSpecifier) {
@@ -2557,6 +2571,10 @@ char *llvm::microsoftDemangle(std::string_view MangledName, size_t *NMangled,
     AST->output(OB, OF);
     OB += '\0';
     Buf = OB.getBuffer();
+    if (OB.isOverBudget()) {
+      std::free(Buf);
+      InternalStatus = demangle_memory_alloc_failure;
+    }
   }
 
   if (Status)

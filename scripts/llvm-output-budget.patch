@@ -1,0 +1,292 @@
+diff --git a/src/third_party/llvm/include/llvm/Demangle/ItaniumDemangle.h b/src/third_party/llvm/include/llvm/Demangle/ItaniumDemangle.h
+index 04338e1..1d26194 100644
+--- a/src/third_party/llvm/include/llvm/Demangle/ItaniumDemangle.h
++++ b/src/third_party/llvm/include/llvm/Demangle/ItaniumDemangle.h
+@@ -6253,9 +6253,17 @@ struct ManglingParser : AbstractManglingParser<ManglingParser<Alloc>, Alloc> {
+                                Alloc>::AbstractManglingParser;
+ };
+ 
+-inline void OutputBuffer::printLeft(const Node &N) { N.printLeft(*this); }
++// A name can make the printer visit an exponential number of nodes, so we stop
++// printing when the output budget runs out.
++inline void OutputBuffer::printLeft(const Node &N) {
++  if (!OverBudget)
++    N.printLeft(*this);
++}
+ 
+-inline void OutputBuffer::printRight(const Node &N) { N.printRight(*this); }
++inline void OutputBuffer::printRight(const Node &N) {
++  if (!OverBudget)
++    N.printRight(*this);
++}
+ 
+ DEMANGLE_NAMESPACE_END
+ 
+diff --git a/src/third_party/llvm/include/llvm/Demangle/Utility.h b/src/third_party/llvm/include/llvm/Demangle/Utility.h
+index 56c052e..3491187 100644
+--- a/src/third_party/llvm/include/llvm/Demangle/Utility.h
++++ b/src/third_party/llvm/include/llvm/Demangle/Utility.h
+@@ -29,28 +29,54 @@ DEMANGLE_NAMESPACE_BEGIN
+ 
+ class Node;
+ 
++// The number of bytes that the OutputBuffers of the current thread may still
++// allocate. The budget is unlimited by default. A caller sets `Remaining` and
++// clears `Exhausted` before it demangles a name, and it rejects the name if
++// `Exhausted` is set afterwards.
++struct OutputBudget {
++  size_t Remaining = std::numeric_limits<size_t>::max();
++  bool Exhausted = false;
++};
++
++inline OutputBudget &outputBudget() {
++  static thread_local OutputBudget Budget;
++  return Budget;
++}
++
+ // Stream that AST nodes write their string representation into after the AST
+ // has been parsed.
+ class DEMANGLE_ABI OutputBuffer {
+   char *Buffer = nullptr;
+   size_t CurrentPosition = 0;
+   size_t BufferCapacity = 0;
++  bool OverBudget = false;
+ 
+-  // Ensure there are at least N more positions in the buffer.
+-  void grow(size_t N) {
++  // Ensure there are at least N more positions in the buffer. Returns false if
++  // the output budget of the current thread does not allow it. The caller must
++  // drop the write in this case.
++  bool grow(size_t N) {
+     size_t Need = N + CurrentPosition;
+     if (Need > BufferCapacity) {
+       // Reduce the number of reallocations, with a bit of hysteresis. The
+       // number here is chosen so the first allocation will more-than-likely not
+       // allocate more than 1K.
+       Need += 1024 - 32;
+-      BufferCapacity *= 2;
+-      if (BufferCapacity < Need)
+-        BufferCapacity = Need;
++      size_t NewCapacity = BufferCapacity * 2;
++      if (NewCapacity < Need)
++        NewCapacity = Need;
++      OutputBudget &Budget = outputBudget();
++      if (Budget.Exhausted || NewCapacity - BufferCapacity > Budget.Remaining) {
++        Budget.Exhausted = true;
++        OverBudget = true;
++        return false;
++      }
++      Budget.Remaining -= NewCapacity - BufferCapacity;
++      BufferCapacity = NewCapacity;
+       Buffer = static_cast<char *>(std::realloc(Buffer, BufferCapacity));
+       if (Buffer == nullptr)
+         std::abort();
+     }
++    return true;
+   }
+ 
+   OutputBuffer &writeUnsigned(uint64_t N, bool isNeg = false) {
+@@ -87,6 +113,10 @@ public:
+     return std::string_view(Buffer, CurrentPosition);
+   }
+ 
++  /// Returns true if this buffer dropped a write because the output budget of
++  /// the current thread ran out. The content of the buffer is incomplete.
++  bool isOverBudget() const { return OverBudget; }
++
+   /// Called by the demangler when printing the demangle tree. By
+   /// default calls into \c Node::print{Left|Right} but can be overriden
+   /// by clients to track additional state when printing the demangled name.
+@@ -135,7 +165,8 @@ public:
+ 
+   OutputBuffer &operator+=(std::string_view R) {
+     if (size_t Size = R.size()) {
+-      grow(Size);
++      if (!grow(Size))
++        return *this;
+       std::memcpy(Buffer + CurrentPosition, &*R.begin(), Size);
+       CurrentPosition += Size;
+     }
+@@ -143,7 +174,8 @@ public:
+   }
+ 
+   OutputBuffer &operator+=(char C) {
+-    grow(1);
++    if (!grow(1))
++      return *this;
+     Buffer[CurrentPosition++] = C;
+     return *this;
+   }
+@@ -153,7 +185,8 @@ public:
+     if (!Size)
+       return *this;
+ 
+-    grow(Size);
++    if (!grow(Size))
++      return *this;
+     std::memmove(Buffer + Size, Buffer, CurrentPosition);
+     std::memcpy(Buffer, &*R.begin(), Size);
+     CurrentPosition += Size;
+@@ -196,7 +229,8 @@ public:
+     if (N == 0)
+       return;
+ 
+-    grow(N);
++    if (!grow(N))
++      return;
+     std::memmove(Buffer + Pos + N, Buffer + Pos, CurrentPosition - Pos);
+     std::memcpy(Buffer + Pos, S, N);
+     CurrentPosition += N;
+@@ -211,6 +245,9 @@ public:
+   }
+ 
+   char back() const {
++    // The buffer can be empty when it dropped every write.
++    if (OverBudget && CurrentPosition == 0)
++      return '\0';
+     DEMANGLE_ASSERT(CurrentPosition, "");
+     return Buffer[CurrentPosition - 1];
+   }
+diff --git a/src/third_party/llvm/lib/Demangle/ItaniumDemangle.cpp b/src/third_party/llvm/lib/Demangle/ItaniumDemangle.cpp
+index 8e476cd..6dd362d 100644
+--- a/src/third_party/llvm/lib/Demangle/ItaniumDemangle.cpp
++++ b/src/third_party/llvm/lib/Demangle/ItaniumDemangle.cpp
+@@ -376,6 +376,10 @@ char *llvm::itaniumDemangle(std::string_view MangledName, bool ParseParams) {
+   assert(Parser.ForwardTemplateRefs.empty());
+   AST->print(OB);
+   OB += '\0';
++  if (OB.isOverBudget()) {
++    std::free(OB.getBuffer());
++    return nullptr;
++  }
+   return OB.getBuffer();
+ }
+ 
+diff --git a/src/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp b/src/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp
+index 1049226..78d9a7c 100644
+--- a/src/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp
++++ b/src/third_party/llvm/lib/Demangle/MicrosoftDemangle.cpp
+@@ -1054,6 +1054,11 @@ void Demangler::memorizeIdentifier(IdentifierNode *Identifier) {
+   // memorize it for the purpose of back-referencing.
+   OutputBuffer OB;
+   Identifier->output(OB, OF_Default);
++  if (OB.isOverBudget()) {
++    Error = true;
++    std::free(OB.getBuffer());
++    return;
++  }
+   std::string_view Owned = copyString(OB);
+   memorizeString(Owned);
+   std::free(OB.getBuffer());
+@@ -1088,6 +1093,8 @@ Demangler::demangleTemplateInstantiationName(std::string_view &MangledName,
+     }
+ 
+     memorizeIdentifier(Identifier);
++    if (Error)
++      return nullptr;
+   }
+ 
+   return Identifier;
+@@ -1538,6 +1545,11 @@ Demangler::demangleLocallyScopedNamePiece(std::string_view &MangledName) {
+   OB << '\'';
+   OB << "::`" << Number << "'";
+ 
++  if (OB.isOverBudget()) {
++    Error = true;
++    std::free(OB.getBuffer());
++    return nullptr;
++  }
+   Identifier->Name = copyString(OB);
+   std::free(OB.getBuffer());
+   return Identifier;
+@@ -2391,6 +2403,8 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
+           return nullptr;
+         }
+         memorizeIdentifier(S->Name->getUnqualifiedIdentifier());
++        if (Error)
++          return nullptr;
+       }
+ 
+       switch (InheritanceSpecifier) {
+@@ -2557,6 +2571,10 @@ char *llvm::microsoftDemangle(std::string_view MangledName, size_t *NMangled,
+     AST->output(OB, OF);
+     OB += '\0';
+     Buf = OB.getBuffer();
++    if (OB.isOverBudget()) {
++      std::free(Buf);
++      InternalStatus = demangle_memory_alloc_failure;
++    }
+   }
+ 
+   if (Status)
+diff --git a/src/third_party/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp b/src/third_party/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
+index daca80b..d304a0a 100644
+--- a/src/third_party/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
++++ b/src/third_party/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
+@@ -161,11 +161,14 @@ void NodeArrayNode::output(OutputBuffer &OB, OutputFlags Flags) const {
+ 
+ void NodeArrayNode::output(OutputBuffer &OB, OutputFlags Flags,
+                            std::string_view Separator) const {
+-  if (Count == 0)
++  // Function parameters can share nodes, and a name can make the printer visit
++  // an exponential number of nodes. We stop printing when the output budget
++  // runs out.
++  if (Count == 0 || OB.isOverBudget())
+     return;
+   if (Nodes[0])
+     Nodes[0]->output(OB, Flags);
+-  for (size_t I = 1; I < Count; ++I) {
++  for (size_t I = 1; I < Count && !OB.isOverBudget(); ++I) {
+     OB << Separator;
+     Nodes[I]->output(OB, Flags);
+   }
+diff --git a/src/third_party/llvm/lib/Demangle/RustDemangle.cpp b/src/third_party/llvm/lib/Demangle/RustDemangle.cpp
+index 05e052f..2105e3f 100644
+--- a/src/third_party/llvm/lib/Demangle/RustDemangle.cpp
++++ b/src/third_party/llvm/lib/Demangle/RustDemangle.cpp
+@@ -160,6 +160,10 @@ char *llvm::rustDemangle(std::string_view MangledName) {
+   }
+ 
+   D.Output += '\0';
++  if (D.Output.isOverBudget()) {
++    std::free(D.Output.getBuffer());
++    return nullptr;
++  }
+ 
+   return D.Output.getBuffer();
+ }
+@@ -998,11 +1002,16 @@ uint64_t Demangler::parseHexNumber(std::string_view &HexDigits) {
+   return Value;
+ }
+ 
++// A back reference prints a part of the name again, and a name can print an
++// exponential amount of text. The print functions set Error when the output
++// budget runs out, which stops the demangler.
+ void Demangler::print(char C) {
+   if (Error || !Print)
+     return;
+ 
+   Output += C;
++  if (Output.isOverBudget())
++    Error = true;
+ }
+ 
+ void Demangler::print(std::string_view S) {
+@@ -1010,6 +1019,8 @@ void Demangler::print(std::string_view S) {
+     return;
+ 
+   Output += S;
++  if (Output.isOverBudget())
++    Error = true;
+ }
+ 
+ void Demangler::printDecimalNumber(uint64_t N) {
+@@ -1017,6 +1028,8 @@ void Demangler::printDecimalNumber(uint64_t N) {
+     return;
+ 
+   Output << N;
++  if (Output.isOverBudget())
++    Error = true;
+ }
+ 
+ // Prints a lifetime. An index 0 always represents an erased lifetime. Indices

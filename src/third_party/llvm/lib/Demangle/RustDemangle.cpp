@@ -160,6 +160,10 @@ char *llvm::rustDemangle(std::string_view MangledName) {
   }
 
   D.Output += '\0';
+  if (D.Output.isOverBudget()) {
+    std::free(D.Output.getBuffer());
+    return nullptr;
+  }
 
   return D.Output.getBuffer();
 }
@@ -998,11 +1002,16 @@ uint64_t Demangler::parseHexNumber(std::string_view &HexDigits) {
   return Value;
 }
 
+// A back reference prints a part of the name again, and a name can print an
+// exponential amount of text. The print functions set Error when the output
+// budget runs out, which stops the demangler.
 void Demangler::print(char C) {
   if (Error || !Print)
     return;
 
   Output += C;
+  if (Output.isOverBudget())
+    Error = true;
 }
 
 void Demangler::print(std::string_view S) {
@@ -1010,6 +1019,8 @@ void Demangler::print(std::string_view S) {
     return;
 
   Output += S;
+  if (Output.isOverBudget())
+    Error = true;
 }
 
 void Demangler::printDecimalNumber(uint64_t N) {
@@ -1017,6 +1028,8 @@ void Demangler::printDecimalNumber(uint64_t N) {
     return;
 
   Output << N;
+  if (Output.isOverBudget())
+    Error = true;
 }
 
 // Prints a lifetime. An index 0 always represents an erased lifetime. Indices

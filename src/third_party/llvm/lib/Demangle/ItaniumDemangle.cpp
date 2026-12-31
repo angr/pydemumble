@@ -376,6 +376,10 @@ char *llvm::itaniumDemangle(std::string_view MangledName, bool ParseParams) {
   assert(Parser.ForwardTemplateRefs.empty());
   AST->print(OB);
   OB += '\0';
+  if (OB.isOverBudget()) {
+    std::free(OB.getBuffer());
+    return nullptr;
+  }
   return OB.getBuffer();
 }
 

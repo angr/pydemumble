@@ -29,3 +29,6 @@ rm -f $LLVM_DST/lib/Demangle/CMakeLists.txt
 
 # License.
 cp "$LLVM_SRC"/../LICENSE.TXT $LLVM_DST/LICENSE.txt
+
+# The output budget of OutputBuffer. tests/test_output_budget.py fails without this patch.
+patch -p1 < scripts/llvm-output-budget.patch

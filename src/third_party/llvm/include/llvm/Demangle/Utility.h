@@ -29,28 +29,54 @@ DEMANGLE_NAMESPACE_BEGIN
 
 class Node;
 
+// The number of bytes that the OutputBuffers of the current thread may still
+// allocate. The budget is unlimited by default. A caller sets `Remaining` and
+// clears `Exhausted` before it demangles a name, and it rejects the name if
+// `Exhausted` is set afterwards.
+struct OutputBudget {
+  size_t Remaining = std::numeric_limits<size_t>::max();
+  bool Exhausted = false;
+};
+
+inline OutputBudget &outputBudget() {
+  static thread_local OutputBudget Budget;
+  return Budget;
+}
+
 // Stream that AST nodes write their string representation into after the AST
 // has been parsed.
 class DEMANGLE_ABI OutputBuffer {
   char *Buffer = nullptr;
   size_t CurrentPosition = 0;
   size_t BufferCapacity = 0;
+  bool OverBudget = false;
 
-  // Ensure there are at least N more positions in the buffer.
-  void grow(size_t N) {
+  // Ensure there are at least N more positions in the buffer. Returns false if
+  // the output budget of the current thread does not allow it. The caller must
+  // drop the write in this case.
+  bool grow(size_t N) {
     size_t Need = N + CurrentPosition;
     if (Need > BufferCapacity) {
       // Reduce the number of reallocations, with a bit of hysteresis. The
       // number here is chosen so the first allocation will more-than-likely not
       // allocate more than 1K.
       Need += 1024 - 32;
-      BufferCapacity *= 2;
-      if (BufferCapacity < Need)
-        BufferCapacity = Need;
+      size_t NewCapacity = BufferCapacity * 2;
+      if (NewCapacity < Need)
+        NewCapacity = Need;
+      OutputBudget &Budget = outputBudget();
+      if (Budget.Exhausted || NewCapacity - BufferCapacity > Budget.Remaining) {
+        Budget.Exhausted = true;
+        OverBudget = true;
+        return false;
+      }
+      Budget.Remaining -= NewCapacity - BufferCapacity;
+      BufferCapacity = NewCapacity;
       Buffer = static_cast<char *>(std::realloc(Buffer, BufferCapacity));
       if (Buffer == nullptr)
         std::abort();
     }
+    return true;
   }
 
   OutputBuffer &writeUnsigned(uint64_t N, bool isNeg = false) {
@@ -86,6 +112,10 @@ public:
   operator std::string_view() const {
     return std::string_view(Buffer, CurrentPosition);
   }
+
+  /// Returns true if this buffer dropped a write because the output budget of
+  /// the current thread ran out. The content of the buffer is incomplete.
+  bool isOverBudget() const { return OverBudget; }
 
   /// Called by the demangler when printing the demangle tree. By
   /// default calls into \c Node::print{Left|Right} but can be overriden
@@ -135,7 +165,8 @@ public:
 
   OutputBuffer &operator+=(std::string_view R) {
     if (size_t Size = R.size()) {
-      grow(Size);
+      if (!grow(Size))
+        return *this;
       std::memcpy(Buffer + CurrentPosition, &*R.begin(), Size);
       CurrentPosition += Size;
     }
@@ -143,7 +174,8 @@ public:
   }
 
   OutputBuffer &operator+=(char C) {
-    grow(1);
+    if (!grow(1))
+      return *this;
     Buffer[CurrentPosition++] = C;
     return *this;
   }
@@ -153,7 +185,8 @@ public:
     if (!Size)
       return *this;
 
-    grow(Size);
+    if (!grow(Size))
+      return *this;
     std::memmove(Buffer + Size, Buffer, CurrentPosition);
     std::memcpy(Buffer, &*R.begin(), Size);
     CurrentPosition += Size;
@@ -196,7 +229,8 @@ public:
     if (N == 0)
       return;
 
-    grow(N);
+    if (!grow(N))
+      return;
     std::memmove(Buffer + Pos + N, Buffer + Pos, CurrentPosition - Pos);
     std::memcpy(Buffer + Pos, S, N);
     CurrentPosition += N;
@@ -211,6 +245,9 @@ public:
   }
 
   char back() const {
+    // The buffer can be empty when it dropped every write.
+    if (OverBudget && CurrentPosition == 0)
+      return '\0';
     DEMANGLE_ASSERT(CurrentPosition, "");
     return Buffer[CurrentPosition - 1];
   }
